@@ -33,17 +33,46 @@ type MountOpts struct {
 	PropFlags int
 }
 
+// SplitOpts splits a comma-separated mount options string on the commas
+// that are not enclosed in double quotes. Some option values legitimately
+// contain commas when quoted, e.g. the SELinux MLS context
+// context="system_u:object_r:container_file_t:s0:c47,c884". Splitting such
+// a value in the middle breaks the option in two, and once the pieces are
+// reassembled (e.g. via a set, in arbitrary order) the kernel receives a
+// garbage option and rejects the mount with EINVAL.
+func SplitOpts(opts string) []string {
+	var out []string
+	var cur strings.Builder
+	quoted := false
+	for _, c := range opts {
+		switch {
+		case c == '"':
+			quoted = !quoted
+			cur.WriteRune(c)
+		case c == ',' && !quoted:
+			out = append(out, cur.String())
+			cur.Reset()
+		default:
+			cur.WriteRune(c)
+		}
+	}
+	if cur.Len() > 0 {
+		out = append(out, cur.String())
+	}
+	return out
+}
+
 // GetMountOpt returns the mount options string, mount flags, and mount
 // propagation flags of the overlayfs mount at the given path.
 func GetMountOpt(mi *mount.Info) *MountOpts {
 
 	currMntOpts := mapset.NewSet()
-	for _, opt := range strings.Split(mi.Opts, ",") {
+	for _, opt := range SplitOpts(mi.Opts) {
 		currMntOpts.Add(opt)
 	}
 
 	currVfsOpts := mapset.NewSet()
-	for _, opt := range strings.Split(mi.VfsOpts, ",") {
+	for _, opt := range SplitOpts(mi.VfsOpts) {
 		currVfsOpts.Add(opt)
 	}
 
@@ -97,7 +126,7 @@ func GetMountOpt(mi *mount.Info) *MountOpts {
 
 func GetLowerLayers(mntOpts *MountOpts) []string {
 	lowerStr := ""
-	opts := strings.Split(mntOpts.Opts, ",")
+	opts := SplitOpts(mntOpts.Opts)
 	for _, opt := range opts {
 		if strings.HasPrefix(opt, "lowerdir=") {
 			lowerStr = strings.TrimPrefix(opt, "lowerdir=")
@@ -109,7 +138,7 @@ func GetLowerLayers(mntOpts *MountOpts) []string {
 }
 
 func GetUpperLayer(mntOpts *MountOpts) string {
-	opts := strings.Split(mntOpts.Opts, ",")
+	opts := SplitOpts(mntOpts.Opts)
 	for _, opt := range opts {
 		if strings.HasPrefix(opt, "upperdir=") {
 			return strings.TrimPrefix(opt, "upperdir=")
@@ -119,7 +148,7 @@ func GetUpperLayer(mntOpts *MountOpts) string {
 }
 
 func GetWorkLayer(mntOpts *MountOpts) string {
-	opts := strings.Split(mntOpts.Opts, ",")
+	opts := SplitOpts(mntOpts.Opts)
 	for _, opt := range opts {
 		if strings.HasPrefix(opt, "workdir=") {
 			return strings.TrimPrefix(opt, "workdir=")
@@ -129,7 +158,7 @@ func GetWorkLayer(mntOpts *MountOpts) string {
 }
 
 func GetVolatile(mntOpts *MountOpts) bool {
-	opts := strings.Split(mntOpts.Opts, ",")
+	opts := SplitOpts(mntOpts.Opts)
 	for _, opt := range opts {
 		if opt == "volatile" {
 			return true
